@@ -28,6 +28,7 @@ import '../../pets/pet_prefs.dart';
 import '../../pets/pet_sheets.dart';
 import '../../pets/pet_signals.dart';
 import '../../pets/pet_state.dart';
+import '../../state/agent_backend_state.dart';
 import '../../state/chat_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
@@ -215,10 +216,33 @@ class _PetStageState extends ConsumerState<PetStage> {
   }
 }
 
-/// What the page's conversation is doing, for [_FocusReporter] (null: a new chat).
+// ACP-pet patch: external agent sessions drive the pet.
 final _pageFocusProvider = Provider.autoDispose.family<PetFocus?, String?>((ref, id) {
   if (id == null) return null;
   final host = ref.watch(activeHostProvider);
+  final backend = ref.watch(activeAgentBackendProvider);
+  if (backend != null) {
+    final agent = ref.watch(agentChatProvider);
+    if (agent.sessionId == id || agent.conversationKey == id) {
+      final approval = agent.approvals.firstOrNull;
+      final question = approval == null ? agent.questions.firstOrNull : null;
+      final isPlan = question != null &&
+          question.questions.any((q) => q.intent?['kind'] == 'plan-review');
+      final activity = agent.running
+          ? (agent.transcript.turns.isEmpty ? PetActivity.thinking : PetActivity.working)
+          : PetActivity.none;
+      return PetFocus(
+        host: host,
+        sessionId: id,
+        title: agent.title,
+        activity: activity,
+        compacting: agent.transcript.compactions.isNotEmpty,
+        waitingKey: approval?.eventId ?? question?.eventId,
+        waitingQuestion: question != null && !isPlan,
+        waitingApprovable: approval != null,
+      );
+    }
+  }
   final compacting = ref.watch(petCompactingProvider(id));
   final activity = ref.watch(runActivityProvider(id));
   return ref.watch(chatProvider(id).select((s) => petFocusOf(host, id, s, activity, compacting: compacting)));

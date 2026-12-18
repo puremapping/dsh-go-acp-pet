@@ -871,9 +871,10 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: true,
       // The pet stands over the page on the capsules above the composer
-      // (they report themselves with PetPerch). It follows no conversation
-      // here: what it reads from one is DSH's.
+      // (they report themselves with PetPerch). It follows the agent
+      // conversation on screen through _pageFocusProvider.
       body: PetStage(
+        sessionId: view.sessionId,
         aside: typing,
         child: ChatChrome(
           edges: _edges,
