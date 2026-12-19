@@ -202,6 +202,9 @@ def referenced(states, tiers, idle_pool, bonus, reactions, roam):
             names += [x['anim'] for x in idle_pool]
     names += [reactions[k] for k in ('tapLeft', 'tapRight', 'annoyed', 'drag') if k in reactions]
     names += [v for k, v in reactions.items() if k.startswith('tickle')]
+    # Numbered reactions (`tapLeft2`, ...) are further tap alternatives and must
+    # keep their animation; they are folded back into the base name on import.
+    names += [v for k, v in reactions.items() if re.match(r'^(.*?)2$', k)]
     if roam:
         names.append(roam['anim'])
     seen = []
