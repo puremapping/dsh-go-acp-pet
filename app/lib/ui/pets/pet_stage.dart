@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dsh_client/dsh_client.dart';
 
 import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
@@ -228,9 +229,32 @@ final _pageFocusProvider = Provider.autoDispose.family<PetFocus?, String?>((ref,
       final question = approval == null ? agent.questions.firstOrNull : null;
       final isPlan = question != null &&
           question.questions.any((q) => q.intent?['kind'] == 'plan-review');
-      final activity = agent.running
-          ? (agent.transcript.turns.isEmpty ? PetActivity.thinking : PetActivity.working)
-          : PetActivity.none;
+      // ACP agent activity: judge the CURRENT turn from live items, not from
+      // transcript.turns (which is the whole session's history — once any turn
+      // happened, `turns.isEmpty` is false forever and every later turn would
+      // be mislabelled working even while the model is still thinking).
+      PetActivity activity = PetActivity.none;
+      if (agent.running) {
+        activity = PetActivity.thinking; // no item yet / waiting for first token
+        for (final item in agent.items.reversed) {
+          if (item is ToolChatItem) {
+            final s = item.status;
+            if (s == ToolStatus.running ||
+                s == ToolStatus.streaming ||
+                s == ToolStatus.awaitingApproval) {
+              activity = PetActivity.working;
+              break;
+            }
+          } else if (item is AssistantChatItem && item.streaming) {
+            activity = item.text.trimLeft().isNotEmpty
+                ? PetActivity.working
+                : PetActivity.thinking;
+            break;
+          } else if (item is UserChatItem) {
+            break; // reached the turn start; nothing active in this turn
+          }
+        }
+      }
       return PetFocus(
         host: host,
         sessionId: id,
