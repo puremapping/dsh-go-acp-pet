@@ -436,6 +436,9 @@ class _HostRuns {
 /// active remote host.
 class PetRunsController extends Notifier<List<PetRun>> {
   final Map<HostRef, _HostRuns> _hosts = {};
+  // Runs reported from outside the host connections (e.g. external ACP agent
+  // subagents, whose lanes the host never lists): sessionId → its runs.
+  final Map<String, List<PetRun>> _external = {};
   bool _built = false;
 
   @override
@@ -471,7 +474,23 @@ class PetRunsController extends Notifier<List<PetRun>> {
     _changed();
   }
 
-  List<PetRun> _collect() => [for (final h in _hosts.values) ...h.runs];
+  List<PetRun> _collect() => [
+    for (final h in _hosts.values) ...h.runs,
+    for (final runs in _external.values) ...runs,
+  ];
+
+  /// External runs (ACP agent subagents) reported by the agent chat: pass the
+  /// conversation's sessionId as [key], empty [runs] clears it.
+  void reportExternalRuns(String key, List<PetRun> runs) {
+    if (runs.isEmpty) {
+      if (_external.remove(key) == null) return;
+    } else if (_external[key] == runs) {
+      return;
+    } else {
+      _external[key] = runs;
+    }
+    _changed();
+  }
 
   void _changed() {
     if (!_built) return;

@@ -12,7 +12,9 @@ import '../../desktop/platform.dart';
 import '../../desktop/ui/file_drop_overlay.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText;
+import '../../notify/chat_alerts.dart' show AlertKind, approvalText, questionText, turnKey;
+import '../../pets/pet_mood.dart' show PetEvent, PetEventKind, PetRun;
+import '../../pets/pet_signals.dart' show petEventBusProvider, petRunsProvider;
 import '../../speech/read_aloud.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/agent_settings_state.dart' show agentChatControlsProvider, agentChatDefaultsProvider;
@@ -746,9 +748,39 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         _ => context.l10n.chatTurnError,
       };
       if (inFront()) feelTurnEnd(end, last?.duration);
+      // ACP-pet patch: feed turn-end alerts to the pet so it can show
+      // attention (a finished turn) or error (a failed one), as DSH does.
+      final agentView = ref.read(agentChatProvider);
+      final sid = agentView.sessionId ?? agentView.conversationKey;
+      if (sid != null && end != AlertKind.stopped) {
+        ref.read(petEventBusProvider).add(PetEvent(
+          kind: end == AlertKind.failed ? PetEventKind.failed : PetEventKind.done,
+          host: ref.read(activeHostProvider),
+          sessionId: sid,
+          key: turnKey,
+          at: DateTime.now(),
+        ));
+      }
     });
     ref.listen(agentChatProvider.select((v) => v.approvals.lastOrNull?.eventId), (previous, next) {
       if (next != null && next != previous && inFront()) AlertKind.approval.feel();
+    });
+    // ACP-pet patch: subagent lanes as juggling runs for the pet. The host's
+    // run list never sees external agents' subagents, so report them here.
+    ref.listen(agentChatProvider.select((v) => (v.sessionId, v.conversationKey, v.revision)), (
+      previous,
+      next,
+    ) {
+      final (sid, key, _) = next;
+      final id = sid ?? key;
+      if (id == null) return;
+      final host = ref.read(activeHostProvider);
+      final lanes = [
+        for (final lane in ref.read(agentChatProvider).transcript.lanes.values)
+          if (lane.status == 'running')
+            PetRun(host, lane.callId, subagent: true, root: id, since: null),
+      ];
+      ref.read(petRunsProvider.notifier).reportExternalRuns(id, lanes);
     });
     ref.listen(agentChatProvider.select((v) => v.questions.lastOrNull?.eventId), (previous, next) {
       if (next != null && next != previous && inFront()) AlertKind.question.feel();
